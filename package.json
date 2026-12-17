@@ -1,0 +1,30 @@
+{
+  "name": "vantai-ductrong",
+  "version": "1.0.0",
+  "description": "Ứng dụng quản lý vận tải & cổng thông tin khách hàng cho doanh nghiệp vận tải quy mô nhỏ",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently \"npm run server:dev\" \"npm run client:dev\"",
+    "server": "node server/index.js",
+    "server:dev": "node --watch server/index.js",
+    "client:dev": "vite",
+    "build": "vite build",
+    "test": "node --test",
+    "start": "node server/index.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.9",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "tailwindcss": "^4.0.9",
+    "vite": "^6.2.0",
+    "wrangler": "^4.172.1"
+  }
+}

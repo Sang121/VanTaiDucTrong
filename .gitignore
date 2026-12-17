@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-worker/
+.wrangler/
+.wrangler-config/
+.env
+.dev.vars
+.owner-credentials.txt
+.auth-secret
+server/data/*.sqlite*
+*.log
