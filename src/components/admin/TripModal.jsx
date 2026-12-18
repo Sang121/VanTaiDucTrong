@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { api } from '../../lib/api.js';
+import { allowedTripStatuses } from '../../../shared/validation.js';
 
 function todayISO() {
   const d = new Date();
@@ -72,6 +73,14 @@ export default function TripModal({ open, trip, vehicles = [], customers = [], o
   }, [open, trip, vehicles]);
 
   if (!open) return null;
+
+  const statusOptions = allowedTripStatuses(trip?.id ? trip.status : null);
+  const statusLabels = {
+    pending: 'Chờ xác nhận',
+    in_transit: 'Đang vận chuyển',
+    completed: 'Hoàn thành',
+    cancelled: 'Đã hủy',
+  };
 
   function handleSelectCustomer(custId) {
     const c = customers.find((item) => String(item.id) === String(custId));
@@ -223,7 +232,7 @@ export default function TripModal({ open, trip, vehicles = [], customers = [], o
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Loại hàng</label>
               <input
@@ -244,6 +253,17 @@ export default function TripModal({ open, trip, vehicles = [], customers = [], o
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
               />
             </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Thời gian mong muốn</label>
+              <input
+                type="text"
+                maxLength={120}
+                value={form.desired_time}
+                onChange={(e) => setForm({ ...form, desired_time: e.target.value })}
+                placeholder="VD: Sáng 8–10 giờ"
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+              />
+            </div>
             <div className="col-span-2 sm:col-span-1">
               <label className="block text-xs font-semibold text-slate-700 mb-1">Ngày chạy / thu</label>
               <input
@@ -254,6 +274,18 @@ export default function TripModal({ open, trip, vehicles = [], customers = [], o
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
               />
             </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Yêu cầu / ghi chú của khách</label>
+            <textarea
+              rows={2}
+              maxLength={1000}
+              value={form.customer_note}
+              onChange={(e) => setForm({ ...form, customer_note: e.target.value })}
+              placeholder="Ghi chú khách gửi kèm yêu cầu đặt xe..."
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+            />
           </div>
 
           <div className="grid sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
@@ -292,7 +324,7 @@ export default function TripModal({ open, trip, vehicles = [], customers = [], o
               <input
                 type="number"
                 min="0"
-                step="10000"
+                step="1"
                 value={form.revenue}
                 onChange={(e) => setForm({ ...form, revenue: e.target.value })}
                 placeholder="VD: 2500000"
@@ -304,13 +336,14 @@ export default function TripModal({ open, trip, vehicles = [], customers = [], o
               <select
                 value={form.status}
                 onChange={(e) => setForm({ ...form, status: e.target.value })}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                disabled={statusOptions.length <= 1}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white disabled:bg-slate-100"
               >
-                <option value="pending">Chờ xác nhận</option>
-                <option value="in_transit">Đang vận chuyển</option>
-                <option value="completed">Hoàn thành</option>
-                <option value="cancelled">Đã hủy</option>
+                {statusOptions.map((status) => (
+                  <option key={status} value={status}>{statusLabels[status]}</option>
+                ))}
               </select>
+              {statusOptions.length <= 1 && <p className="text-[11px] text-slate-500 mt-1">Trạng thái này không thể chuyển ngược.</p>}
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Thanh toán</label>

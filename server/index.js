@@ -26,6 +26,7 @@ import {
   TRIP_STATUS_VALUES,
   PAYMENT_STATUS_VALUES,
 } from '../shared/validation.js';
+import { buildFinancialAggregates, keepHighestOdo } from '../shared/financials.js';
 import { randomBytes, createHash } from 'node:crypto';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -436,9 +437,9 @@ app.get('/api/admin/dashboard', requireAuth, (req, res) => {
   const tripAgg = db
     .prepare(
       `SELECT
-         COALESCE(SUM(CASE WHEN status != 'cancelled' THEN revenue ELSE 0 END), 0) as total_revenue,
-         COALESCE(SUM(CASE WHEN status != 'cancelled' AND payment_status = 'paid' THEN revenue ELSE 0 END), 0) as collected_revenue,
-         COALESCE(SUM(CASE WHEN status != 'cancelled' AND payment_status = 'unpaid' THEN revenue ELSE 0 END), 0) as unpaid_revenue,
+         COALESCE(SUM(CASE WHEN status = 'completed' THEN revenue ELSE 0 END), 0) as total_revenue,
+         COALESCE(SUM(CASE WHEN status = 'completed' AND payment_status = 'paid' THEN revenue ELSE 0 END), 0) as collected_revenue,
+         COALESCE(SUM(CASE WHEN status = 'completed' AND payment_status = 'unpaid' THEN revenue ELSE 0 END), 0) as unpaid_revenue,
          COUNT(CASE WHEN status = 'completed' THEN 1 END) as completed_trips,
          COUNT(CASE WHEN status = 'in_transit' THEN 1 END) as in_transit_trips,
          COUNT(CASE WHEN status = 'pending' THEN 1 END) as pending_trips,
@@ -455,7 +456,8 @@ app.get('/api/admin/dashboard', requireAuth, (req, res) => {
 
   const expenseAgg = db
     .prepare(
-      `SELECT COALESCE(SUM(amount), 0) as total_expense
+      `SELECT COALESCE(SUM(amount), 0) as total_expense,
+              COALESCE(SUM(CASE WHEN vehicle_id IS NULL THEN amount ELSE 0 END), 0) as unallocated_expense
        FROM expenses
        WHERE expense_date BETWEEN ? AND ?`
     )
@@ -481,7 +483,7 @@ app.get('/api/admin/dashboard', requireAuth, (req, res) => {
     .prepare(
       `SELECT trip_date as date, COALESCE(SUM(revenue), 0) as revenue
        FROM trips
-       WHERE status != 'cancelled' AND trip_date BETWEEN ? AND ?
+       WHERE status = 'completed' AND trip_date BETWEEN ? AND ?
        GROUP BY trip_date`
     )
     .all(from, to);
@@ -534,6 +536,7 @@ app.get('/api/admin/dashboard', requireAuth, (req, res) => {
       collectedRevenue: tripAgg?.collected_revenue || 0,
       unpaidRevenue: tripAgg?.unpaid_revenue || 0,
       totalExpense,
+      unallocatedExpense: expenseAgg?.unallocated_expense || 0,
       netProfit: totalRevenue - totalExpense,
       completedTrips: tripAgg?.completed_trips || 0,
       inTransitTrips: tripAgg?.in_transit_trips || 0,
@@ -589,6 +592,7 @@ app.put('/api/admin/vehicles/:id', requireAuth, (req, res) => {
   const checked = validateVehicle(req.body, existing);
   if (checked.error) return res.status(400).json({ error: checked.error });
   const v = checked.values;
+  v.current_odo = keepHighestOdo(existing.current_odo, v.current_odo);
   const canonicalPlate = v.plate_number.toUpperCase().replace(/[\s.-]/g, '');
   const duplicate = db.prepare(`SELECT id FROM vehicles WHERE id != ?
     AND replace(replace(replace(upper(plate_number), '-', ''), '.', ''), ' ', '') = ?`).get(id, canonicalPlate);
@@ -626,8 +630,8 @@ app.get('/api/admin/customers', requireAuth, (req, res) => {
     .prepare(
       `SELECT c.*,
               COUNT(CASE WHEN t.status != 'cancelled' THEN 1 END) as trip_count,
-              COALESCE(SUM(CASE WHEN t.status != 'cancelled' THEN t.revenue ELSE 0 END), 0) as total_revenue,
-              COALESCE(SUM(CASE WHEN t.status != 'cancelled' AND t.payment_status = 'unpaid' THEN t.revenue ELSE 0 END), 0) as unpaid_amount,
+              COALESCE(SUM(CASE WHEN t.status = 'completed' THEN t.revenue ELSE 0 END), 0) as total_revenue,
+              COALESCE(SUM(CASE WHEN t.status = 'completed' AND t.payment_status = 'unpaid' THEN t.revenue ELSE 0 END), 0) as unpaid_amount,
               MAX(t.trip_date) as last_trip_date
        FROM customers c
        LEFT JOIN trips t ON t.customer_id = c.id
@@ -990,40 +994,7 @@ function buildReportData(from, to) {
 
   const vehicles = db.prepare('SELECT * FROM vehicles ORDER BY id ASC').all();
 
-  const activeTrips = trips.filter((t) => t.status !== 'cancelled');
-  const totalRevenue = activeTrips.reduce((s, t) => s + (t.revenue || 0), 0);
-  const collectedRevenue = activeTrips
-    .filter((t) => t.payment_status === 'paid')
-    .reduce((s, t) => s + (t.revenue || 0), 0);
-  const unpaidRevenue = totalRevenue - collectedRevenue;
-  const totalExpense = expenses.reduce((s, e) => s + (e.amount || 0), 0);
-  const netProfit = totalRevenue - totalExpense;
-
-  // Hiệu quả từng xe
-  const vehiclePerformance = vehicles.map((v) => {
-    const vTrips = activeTrips.filter((t) => t.vehicle_id === v.id);
-    const vExpenses = expenses.filter((e) => e.vehicle_id === v.id);
-    const vRev = vTrips.reduce((s, t) => s + (t.revenue || 0), 0);
-    const vFuel = vExpenses.filter((e) => e.category === 'fuel').reduce((s, e) => s + e.amount, 0);
-    const vMaint = vExpenses.filter((e) => e.category === 'maintenance').reduce((s, e) => s + e.amount, 0);
-    const vOther = vExpenses
-      .filter((e) => e.category !== 'fuel' && e.category !== 'maintenance')
-      .reduce((s, e) => s + e.amount, 0);
-    const vTotalExp = vFuel + vMaint + vOther;
-    return {
-      id: v.id,
-      plate_number: v.plate_number,
-      name: v.name,
-      capacity_label: v.capacity_label,
-      trip_count: vTrips.length,
-      revenue: vRev,
-      fuel_expense: vFuel,
-      maintenance_expense: vMaint,
-      other_expense: vOther,
-      total_expense: vTotalExp,
-      net_profit: vRev - vTotalExp,
-    };
-  });
+  const aggregates = buildFinancialAggregates({ trips, expenses, vehicles });
 
   // Chi phí theo nhóm
   const categoryBreakdown = Object.values(
@@ -1045,17 +1016,8 @@ function buildReportData(from, to) {
 
   return {
     range: { from, to },
-    summary: {
-      totalRevenue,
-      collectedRevenue,
-      unpaidRevenue,
-      totalExpense,
-      netProfit,
-      tripCount: activeTrips.length,
-      completedCount: activeTrips.filter((t) => t.status === 'completed').length,
-      expenseCount: expenses.length,
-    },
-    vehiclePerformance,
+    summary: aggregates.summary,
+    vehiclePerformance: aggregates.vehiclePerformance,
     categoryBreakdown,
     trips,
     expenses,
@@ -1094,15 +1056,16 @@ app.get('/api/admin/export', requireAuth, (req, res) => {
       ['BÁO CÁO DOANH THU - CHI PHÍ - LỢI NHUẬN', COMPANY_INFO.name, `Từ ${from} đến ${to}`].join(','),
       [],
       ['TỔNG HỢP', 'Giá trị (VNĐ)'],
-      ['Tổng doanh thu', report.summary.totalRevenue],
+      ['Doanh thu chuyến hoàn thành', report.summary.totalRevenue],
       ['Đã thu', report.summary.collectedRevenue],
       ['Công nợ chưa thu', report.summary.unpaidRevenue],
       ['Tổng chi phí', report.summary.totalExpense],
+      ['Trong đó: chi phí chung chưa phân bổ', report.summary.unallocatedExpense],
       ['Lợi nhuận ròng', report.summary.netProfit],
       [],
-      ['--- CHI TIẾT CHUYẾN XE & DOANH THU ---'],
+      ['--- CHI TIẾT CHUYẾN HOÀN THÀNH & DOANH THU ---']
       ['Mã chuyến', 'Ngày', 'Khách hàng', 'SĐT', 'Điểm đi', 'Điểm đến', 'Hàng hóa', 'Xe', 'Tài xế', 'Trạng thái', 'Thanh toán', 'Doanh thu (VNĐ)'].join(','),
-      ...report.trips.map((t) =>
+      ...report.trips.filter((t) => t.status === 'completed').map((t) =>
         [
           t.tracking_code,
           t.trip_date,
@@ -1153,17 +1116,18 @@ app.get('/api/admin/export', requireAuth, (req, res) => {
   const summarySheetData = [
     { 'Chỉ tiêu': 'Đơn vị vận tải', 'Giá trị': COMPANY_INFO.name },
     { 'Chỉ tiêu': 'Khoảng thời gian', 'Giá trị': `${from} đến ${to}` },
-    { 'Chỉ tiêu': 'Tổng số chuyến hoạt động', 'Giá trị': report.summary.tripCount },
+    { 'Chỉ tiêu': 'Tổng số chuyến không bị hủy', 'Giá trị': report.summary.tripCount },
     { 'Chỉ tiêu': 'Số chuyến hoàn thành', 'Giá trị': report.summary.completedCount },
-    { 'Chỉ tiêu': 'Tổng doanh thu (VNĐ)', 'Giá trị': report.summary.totalRevenue },
+    { 'Chỉ tiêu': 'Doanh thu chuyến hoàn thành (VNĐ)', 'Giá trị': report.summary.totalRevenue },
     { 'Chỉ tiêu': 'Doanh thu đã thu (VNĐ)', 'Giá trị': report.summary.collectedRevenue },
     { 'Chỉ tiêu': 'Công nợ chưa thu (VNĐ)', 'Giá trị': report.summary.unpaidRevenue },
     { 'Chỉ tiêu': 'Tổng chi phí vận hành (VNĐ)', 'Giá trị': report.summary.totalExpense },
-    { 'Chỉ tiêu': 'Lợi nhuận ròng (VNĐ)', 'Giá trị': report.summary.netProfit },
+    { 'Chỉ tiêu': 'Chi phí chung chưa phân bổ (VNĐ)', 'Giá trị': report.summary.unallocatedExpense },
+    { 'Chỉ tiêu': 'Lợi nhuận ròng (VNĐ)', 'Giá trị': report.summary.netProfit }
   ];
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summarySheetData), 'Tong_Hop');
 
-  const tripsSheetData = report.trips.map((t) => ({
+  const tripsSheetData = report.trips.filter((t) => t.status === 'completed').map((t) => ({
     'Mã chuyến': t.tracking_code,
     'Ngày': t.trip_date,
     'Khách hàng': t.customer_name,

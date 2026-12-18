@@ -49,6 +49,7 @@ export default function ReportsView({ refreshSignal }) {
     collectedRevenue: 0,
     unpaidRevenue: 0,
     totalExpense: 0,
+    unallocatedExpense: 0,
     netProfit: 0,
     tripCount: 0,
     completedCount: 0,
@@ -60,7 +61,7 @@ export default function ReportsView({ refreshSignal }) {
         <div>
           <h2 className="text-xl font-extrabold text-slate-900">Báo cáo Tài chính &amp; Xuất dữ liệu</h2>
           <p className="text-xs text-slate-500">
-            Tổng hợp doanh thu – chi phí – lợi nhuận theo kỳ và xuất file CSV / Excel lưu trữ kế toán
+            Doanh thu chỉ tính chuyến hoàn thành; tổng chi phí trừ cả khoản chi chung chưa phân bổ. Có thể xuất file CSV / Excel.
           </p>
         </div>
 
@@ -147,7 +148,7 @@ export default function ReportsView({ refreshSignal }) {
           {/* Summary KPI */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
             <div className="bg-white rounded-2xl p-4 border border-slate-200">
-              <div className="text-xs text-slate-500">Tổng doanh thu ({summary.tripCount} chuyến)</div>
+              <div className="text-xs text-slate-500">Doanh thu chuyến hoàn thành ({summary.completedCount} chuyến)</div>
               <div className="text-xl font-extrabold text-emerald-700 tabular-nums mt-1">
                 {formatVND(summary.totalRevenue)}
               </div>
@@ -163,6 +164,11 @@ export default function ReportsView({ refreshSignal }) {
               <div className="text-[11px] text-slate-500 mt-1">
                 Kỳ: {formatDateVN(range.from)} – {formatDateVN(range.to)}
               </div>
+              {summary.unallocatedExpense > 0 && (
+                <div className="text-[11px] text-amber-700 mt-1">
+                  Chi phí chung chưa phân bổ: {formatVND(summary.unallocatedExpense)}
+                </div>
+              )}
             </div>
             <div className="bg-white rounded-2xl p-4 border border-slate-200">
               <div className="text-xs text-slate-500">Lợi nhuận ròng</div>
@@ -201,6 +207,9 @@ export default function ReportsView({ refreshSignal }) {
               <h3 className="font-bold text-base text-slate-900">
                 Hiệu quả doanh thu – chi phí theo từng xe
               </h3>
+              <p className="text-xs text-slate-500 mt-1">
+                Chỉ tính chuyến hoàn thành; lợi nhuận từng xe chưa trừ {formatVND(summary.unallocatedExpense)} chi phí chung chưa phân bổ.
+              </p>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm">

@@ -7,6 +7,7 @@ import {
   Save,
   Search,
   StickyNote,
+  Trash2,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -30,7 +31,13 @@ export default function CustomersView({ refreshSignal, onMutated }) {
   const [detail, setDetail] = useState(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [tagsDraft, setTagsDraft] = useState('');
+  const [profileDraft, setProfileDraft] = useState({ name: '', phone: '', company: '', address: '' });
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState('');
+  const [profileSavedMsg, setProfileSavedMsg] = useState('');
   const [savingNote, setSavingNote] = useState(false);
+  const [deletingCustomer, setDeletingCustomer] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
   const [noteSavedMsg, setNoteSavedMsg] = useState('');
 
   // Add customer modal
@@ -80,6 +87,14 @@ export default function CustomersView({ refreshSignal, onMutated }) {
         setDetail(res);
         setNoteDraft(res.customer.notes || '');
         setTagsDraft(res.customer.tags || '');
+        setProfileDraft({
+          name: res.customer.name || '',
+          phone: res.customer.phone || '',
+          company: res.customer.company || '',
+          address: res.customer.address || '',
+        });
+        setProfileError('');
+        setProfileSavedMsg('');
         setNoteSavedMsg('');
       })
       .catch((err) => { if (active) { setDetail(null); setDetailError(err.message || 'Không tải được chi tiết khách hàng.'); } })
@@ -101,6 +116,53 @@ export default function CustomersView({ refreshSignal, onMutated }) {
       setDetailError(err.message || 'Không lưu được ghi chú khách hàng.');
     } finally {
       setSavingNote(false);
+    }
+  }
+
+  async function handleSaveCustomerProfile(e) {
+    e.preventDefault();
+    if (!detail?.customer) return;
+    setSavingProfile(true);
+    setProfileError('');
+    setProfileSavedMsg('');
+    try {
+      const result = await api.updateCustomer(detail.customer.id, profileDraft);
+      setDetail((current) => current ? { ...current, customer: result.customer } : current);
+      setProfileDraft({
+        name: result.customer.name || '',
+        phone: result.customer.phone || '',
+        company: result.customer.company || '',
+        address: result.customer.address || '',
+      });
+      setProfileSavedMsg('Đã cập nhật hồ sơ khách hàng.');
+      await loadCustomers();
+      onMutated?.();
+    } catch (err) {
+      setProfileError(err.message || 'Không cập nhật được hồ sơ khách hàng.');
+    } finally {
+      setSavingProfile(false);
+    }
+  }
+
+  async function handleDeleteCustomer() {
+    if (!detail?.customer) return;
+    const customer = detail.customer;
+    const confirmed = window.confirm(
+      `Xóa hẳn khách hàng ${customer.name}? Các chuyến cũ vẫn được giữ với tên và số điện thoại đã lưu, nhưng sẽ mất liên kết khách hàng.`
+    );
+    if (!confirmed) return;
+    setDeletingCustomer(true);
+    setDeleteError('');
+    try {
+      await api.deleteCustomer(customer.id);
+      setDetail(null);
+      setSelectedId(null);
+      await loadCustomers();
+      onMutated?.();
+    } catch (err) {
+      setDeleteError(err.message || 'Không xóa được khách hàng.');
+    } finally {
+      setDeletingCustomer(false);
     }
   }
 
@@ -138,7 +200,7 @@ export default function CustomersView({ refreshSignal, onMutated }) {
         <div>
           <h2 className="text-xl font-extrabold text-slate-900">Khách hàng &amp; Ghi chú (CRM mini)</h2>
           <p className="text-xs text-slate-500">
-            Lưu thông tin khách quen, lịch sử chuyến đi, công nợ và lưu ý giao hàng riêng từng khách
+            Doanh thu và công nợ chỉ tính chuyến hoàn thành; lịch sử gồm các chuyến chưa bị hủy.
           </p>
         </div>
         <button
@@ -301,15 +363,52 @@ export default function CustomersView({ refreshSignal, onMutated }) {
                     </div>
                   )}
                 </div>
-                <a
-                  href={`tel:${detail.customer.phone.replace(/\s+/g, '')}`}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold inline-flex items-center gap-1.5"
-                >
-                  <Phone className="w-3.5 h-3.5" /> Gọi ngay
-                </a>
+                <div className="flex items-center gap-2">
+                  <a
+                    href={`tel:${detail.customer.phone.replace(/\s+/g, '')}`}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold inline-flex items-center gap-1.5"
+                  >
+                    <Phone className="w-3.5 h-3.5" /> Gọi ngay
+                  </a>
+                  <button
+                    type="button"
+                    onClick={handleDeleteCustomer}
+                    disabled={deletingCustomer}
+                    className="px-3.5 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> {deletingCustomer ? 'Đang xóa…' : 'Xóa hẳn'}
+                  </button>
+                </div>
               </div>
 
+              {deleteError && <p className="text-sm text-rose-700" role="alert">{deleteError}</p>}
               {detailError && <p className="text-sm text-rose-700" role="alert">{detailError}</p>}
+              <form onSubmit={handleSaveCustomerProfile} className="space-y-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="font-bold text-sm text-slate-900">Chỉnh sửa hồ sơ khách hàng</h4>
+                  {profileSavedMsg && <span className="text-xs font-semibold text-emerald-700">{profileSavedMsg}</span>}
+                </div>
+                {profileError && <p className="text-xs text-rose-700" role="alert">{profileError}</p>}
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <label className="text-xs font-semibold text-slate-700">Tên khách hàng *
+                    <input required maxLength={120} value={profileDraft.name} onChange={(e) => setProfileDraft({ ...profileDraft, name: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-normal" />
+                  </label>
+                  <label className="text-xs font-semibold text-slate-700">Số điện thoại *
+                    <input required type="tel" maxLength={24} value={profileDraft.phone} onChange={(e) => setProfileDraft({ ...profileDraft, phone: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-normal" />
+                  </label>
+                  <label className="text-xs font-semibold text-slate-700">Công ty
+                    <input maxLength={160} value={profileDraft.company} onChange={(e) => setProfileDraft({ ...profileDraft, company: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-normal" />
+                  </label>
+                  <label className="text-xs font-semibold text-slate-700">Địa chỉ
+                    <input maxLength={240} value={profileDraft.address} onChange={(e) => setProfileDraft({ ...profileDraft, address: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-normal" />
+                  </label>
+                </div>
+                <div className="flex justify-end">
+                  <button type="submit" disabled={savingProfile} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 text-white font-bold text-xs disabled:opacity-60">
+                    <Save className="w-3.5 h-3.5" /> {savingProfile ? 'Đang lưu…' : 'Lưu hồ sơ'}
+                  </button>
+                </div>
+              </form>
               {/* Editable Owner Note & Tags */}
               <form onSubmit={handleSaveCustomerNote} className="space-y-3 bg-amber-50/50 p-4 rounded-xl border border-amber-200/80">
                 <div className="flex items-center justify-between">

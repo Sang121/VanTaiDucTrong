@@ -9,10 +9,17 @@ function todayISO() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+function estimateFuelAmount(liters, unitPrice) {
+  const parsedLiters = Number(liters);
+  const parsedPrice = Number(unitPrice);
+  return parsedLiters > 0 && parsedPrice > 0 ? Math.round(parsedLiters * parsedPrice) : null;
+}
+
 export default function ExpenseModal({ open, expense, vehicles = [], onClose, onSaved }) {
   const [form, setForm] = useState({
     expense_date: todayISO(),
     vehicle_id: '',
+    trip_id: '',
     category: 'fuel',
     subcategory: 'Dầu Diesel 0.05S',
     fuel_liters: '',
@@ -24,14 +31,36 @@ export default function ExpenseModal({ open, expense, vehicles = [], onClose, on
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [fuelAmountOverridden, setFuelAmountOverridden] = useState(false);
+  const [tripChoices, setTripChoices] = useState([]);
+  const [tripChoicesLoading, setTripChoicesLoading] = useState(false);
+  const [tripChoicesError, setTripChoicesError] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setTripChoicesLoading(true);
+    setTripChoicesError('');
+    api.getTrips()
+      .then((data) => { if (active) setTripChoices(data.trips || []); })
+      .catch((err) => { if (active) setTripChoicesError(err.message || 'Không tải được danh sách chuyến.'); })
+      .finally(() => { if (active) setTripChoicesLoading(false); });
+    return () => { active = false; };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     setError('');
     if (expense) {
+      const estimate = estimateFuelAmount(expense.fuel_liters, expense.fuel_unit_price);
+      setFuelAmountOverridden(
+        expense.category === 'fuel' && Boolean(expense.amount) &&
+        (estimate === null || Number(expense.amount) !== estimate)
+      );
       setForm({
         expense_date: expense.expense_date || todayISO(),
         vehicle_id: expense.vehicle_id ? String(expense.vehicle_id) : '',
+        trip_id: expense.trip_id ? String(expense.trip_id) : '',
         category: expense.category || 'fuel',
         subcategory: expense.subcategory || '',
         fuel_liters: expense.fuel_liters != null ? String(expense.fuel_liters) : '',
@@ -42,10 +71,12 @@ export default function ExpenseModal({ open, expense, vehicles = [], onClose, on
         description: expense.description || '',
       });
     } else {
+      setFuelAmountOverridden(false);
       const firstVeh = vehicles[0];
       setForm({
         expense_date: todayISO(),
         vehicle_id: firstVeh ? String(firstVeh.id) : '',
+        trip_id: '',
         category: 'fuel',
         subcategory: 'Dầu Diesel 0.05S',
         fuel_liters: '',
@@ -63,9 +94,11 @@ export default function ExpenseModal({ open, expense, vehicles = [], onClose, on
   const activeCategoryCfg = EXPENSE_CATEGORY_MAP[form.category];
   const isFuel = form.category === 'fuel';
   const showOdo = form.category === 'fuel' || form.category === 'maintenance';
+  const fuelEstimate = isFuel ? estimateFuelAmount(form.fuel_liters, form.fuel_unit_price) : null;
 
   function handleCategoryChange(catKey) {
     const cfg = EXPENSE_CATEGORY_MAP[catKey];
+    setFuelAmountOverridden(false);
     setForm((f) => ({
       ...f,
       category: catKey,
@@ -76,10 +109,11 @@ export default function ExpenseModal({ open, expense, vehicles = [], onClose, on
   function handleFuelChange(field, value) {
     setForm((prev) => {
       const next = { ...prev, [field]: value };
-      const liters = Number(field === 'fuel_liters' ? value : next.fuel_liters);
-      const price = Number(field === 'fuel_unit_price' ? value : next.fuel_unit_price);
-      if (liters > 0 && price > 0) {
-        next.amount = String(Math.round(liters * price));
+      const liters = field === 'fuel_liters' ? value : next.fuel_liters;
+      const price = field === 'fuel_unit_price' ? value : next.fuel_unit_price;
+      if (!fuelAmountOverridden) {
+        const estimate = estimateFuelAmount(liters, price);
+        next.amount = estimate === null ? '' : String(estimate);
       }
       return next;
     });
@@ -93,6 +127,7 @@ export default function ExpenseModal({ open, expense, vehicles = [], onClose, on
       const payload = {
         ...form,
         vehicle_id: form.vehicle_id ? Number(form.vehicle_id) : null,
+        trip_id: form.trip_id ? Number(form.trip_id) : null,
         fuel_liters: isFuel && form.fuel_liters !== '' ? Number(form.fuel_liters) : null,
         fuel_unit_price: isFuel && form.fuel_unit_price !== '' ? Number(form.fuel_unit_price) : null,
         odo_km: showOdo && form.odo_km !== '' ? Number(form.odo_km) : null,
@@ -222,13 +257,37 @@ export default function ExpenseModal({ open, expense, vehicles = [], onClose, on
             </div>
           </div>
 
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Liên kết với chuyến xe (không bắt buộc)</label>
+            <select
+              value={form.trip_id}
+              onChange={(e) => setForm({ ...form, trip_id: e.target.value })}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+            >
+              <option value="">-- Không gắn với chuyến --</option>
+              {form.trip_id && !tripChoices.some((trip) => String(trip.id) === form.trip_id) && (
+                <option value={form.trip_id}>Chuyến #{form.trip_id} (không tải được thông tin)</option>
+              )}
+              {tripChoices.map((trip) => (
+                <option key={trip.id} value={trip.id}>
+                  {trip.tracking_code} — {trip.customer_name}: {trip.origin} → {trip.destination}
+                </option>
+              ))}
+            </select>
+            {tripChoicesLoading && <p className="text-[11px] text-slate-500 mt-1">Đang tải danh sách chuyến…</p>}
+            {tripChoicesError && <p className="text-[11px] text-amber-700 mt-1">{tripChoicesError} Có thể lưu chi phí mà không liên kết chuyến.</p>}
+          </div>
+
           {/* Fuel special fields */}
           {isFuel && (
             <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-3">
               <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
                 <Fuel className="w-4 h-4 text-amber-600" />
-                Chi tiết đổ xăng / dầu (tự tính thành tiền)
+                Chi tiết đổ xăng / dầu
               </div>
+              <p className="text-[11px] text-amber-900/80">
+                Thành tiền được gợi ý theo số lít × đơn giá; có thể nhập số thực trả khác để ghi nhận hóa đơn.
+              </p>
               <div className="grid grid-cols-3 gap-2.5">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-700 mb-1">Số lít</label>
@@ -248,7 +307,7 @@ export default function ExpenseModal({ open, expense, vehicles = [], onClose, on
                   </label>
                   <input
                     type="number"
-                    step="100"
+                    step="1"
                     min="0"
                     value={form.fuel_unit_price}
                     onChange={(e) => handleFuelChange('fuel_unit_price', e.target.value)}
@@ -293,21 +352,42 @@ export default function ExpenseModal({ open, expense, vehicles = [], onClose, on
           <div className="grid sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Thành tiền (VNĐ) <span className="text-rose-500">*</span>
+                {isFuel ? 'Số tiền thực trả (VNĐ)' : 'Thành tiền (VNĐ)'} <span className="text-rose-500">*</span>
               </label>
               <input
                 type="number"
                 required
-                min="1000"
-                step="1000"
+                min="1"
+                step="1"
                 value={form.amount}
-                onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                onChange={(e) => {
+                  if (isFuel) setFuelAmountOverridden(true);
+                  setForm({ ...form, amount: e.target.value });
+                }}
                 placeholder="VD: 950000"
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-bold text-rose-700 tabular-nums"
               />
               {Number(form.amount) > 0 && (
                 <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
                   Hiển thị: {formatVND(form.amount)}
+                </div>
+              )}
+              {isFuel && fuelEstimate !== null && (
+                <div className="text-[11px] text-slate-600 mt-1 tabular-nums">
+                  Ước tính theo lít × đơn giá: {formatVND(fuelEstimate)}
+                  {Number(form.amount) !== fuelEstimate && Number(form.amount) > 0
+                    ? ` • Lệch số thực trả: ${formatVND(Number(form.amount) - fuelEstimate)}`
+                    : ''}
+                  {Number(form.amount) !== fuelEstimate && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFuelAmountOverridden(false);
+                        setForm((current) => ({ ...current, amount: String(fuelEstimate) }));
+                      }}
+                      className="ml-1 font-semibold text-amber-800 underline"
+                    >Dùng số ước tính</button>
+                  )}
                 </div>
               )}
             </div>

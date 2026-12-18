@@ -13,6 +13,10 @@ const TRANSITIONS = {
   cancelled: ['cancelled'],
 };
 
+export function allowedTripStatuses(currentStatus = null) {
+  return currentStatus ? [...(TRANSITIONS[currentStatus] || [])] : [...TRIP_STATUS_VALUES];
+}
+
 function isRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

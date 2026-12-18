@@ -19,14 +19,17 @@ export default function TripsView({ vehicles = [], onAddTrip, onEditTrip, refres
     status: 'all',
     payment_status: 'all',
     vehicle_id: 'all',
+    from: '',
+    to: '',
     q: '',
   });
+  const [dateDraft, setDateDraft] = useState({ from: '', to: '' });
 
-  async function loadTrips() {
+  async function loadTrips(query = filters) {
     setLoading(true);
     setError('');
     try {
-      const res = await api.getTrips(filters);
+      const res = await api.getTrips(query);
       setTrips(res.trips || []);
     } catch (err) {
       setTrips([]);
@@ -42,7 +45,13 @@ export default function TripsView({ vehicles = [], onAddTrip, onEditTrip, refres
 
   function handleSearchSubmit(e) {
     e.preventDefault();
-    loadTrips();
+    if (Boolean(dateDraft.from) !== Boolean(dateDraft.to)) {
+      setError('Vui lòng chọn cả ngày bắt đầu và ngày kết thúc.');
+      return;
+    }
+    const nextFilters = { ...filters, from: dateDraft.from, to: dateDraft.to };
+    setFilters(nextFilters);
+    loadTrips(nextFilters);
   }
 
   async function quickUpdate(trip, patch) {
@@ -68,9 +77,9 @@ export default function TripsView({ vehicles = [], onAddTrip, onEditTrip, refres
     }
   }
 
-  const activeTrips = trips.filter((t) => t.status !== 'cancelled');
-  const totalRevenue = activeTrips.reduce((s, t) => s + (t.revenue || 0), 0);
-  const unpaidTotal = activeTrips
+  const completedTrips = trips.filter((t) => t.status === 'completed');
+  const totalRevenue = completedTrips.reduce((s, t) => s + (t.revenue || 0), 0);
+  const unpaidTotal = completedTrips
     .filter((t) => t.payment_status === 'unpaid')
     .reduce((s, t) => s + (t.revenue || 0), 0);
 
@@ -102,13 +111,13 @@ export default function TripsView({ vehicles = [], onAddTrip, onEditTrip, refres
           </div>
         </div>
         <div className="bg-white rounded-xl p-3.5 border border-slate-200">
-          <div className="text-xs text-slate-500">Tổng doanh thu</div>
+          <div className="text-xs text-slate-500">Doanh thu chuyến hoàn thành</div>
           <div className="text-lg sm:text-xl font-extrabold text-emerald-700 tabular-nums mt-0.5">
             {formatVND(totalRevenue)}
           </div>
         </div>
         <div className="bg-white rounded-xl p-3.5 border border-slate-200">
-          <div className="text-xs text-slate-500">Công nợ chưa thu</div>
+          <div className="text-xs text-slate-500">Công nợ chuyến hoàn thành</div>
           <div className="text-lg sm:text-xl font-extrabold text-rose-600 tabular-nums mt-0.5">
             {formatVND(unpaidTotal)}
           </div>
@@ -139,7 +148,7 @@ export default function TripsView({ vehicles = [], onAddTrip, onEditTrip, refres
           ))}
         </div>
 
-        <form onSubmit={handleSearchSubmit} className="grid sm:grid-cols-4 gap-2.5">
+        <form onSubmit={handleSearchSubmit} className="grid sm:grid-cols-7 gap-2.5">
           <div className="sm:col-span-2 relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <input
@@ -147,7 +156,7 @@ export default function TripsView({ vehicles = [], onAddTrip, onEditTrip, refres
               value={filters.q}
               onChange={(e) => setFilters((f) => ({ ...f, q: e.target.value }))}
               placeholder="Tìm mã chuyến, tên khách, SĐT, tuyến đường..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-sm"
+              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-sm sm:col-span-2"
             />
           </div>
           <select
@@ -171,6 +180,23 @@ export default function TripsView({ vehicles = [], onAddTrip, onEditTrip, refres
               </option>
             ))}
           </select>
+          <input
+            type="date"
+            value={dateDraft.from}
+            onChange={(e) => setDateDraft((range) => ({ ...range, from: e.target.value }))}
+            aria-label="Từ ngày"
+            title="Ngày bắt đầu"
+            className="px-3 py-2 rounded-xl border border-slate-300 text-sm"
+          />
+          <input
+            type="date"
+            value={dateDraft.to}
+            onChange={(e) => setDateDraft((range) => ({ ...range, to: e.target.value }))}
+            aria-label="Đến ngày"
+            title="Ngày kết thúc"
+            className="px-3 py-2 rounded-xl border border-slate-300 text-sm"
+          />
+          <button type="submit" className="min-h-10 px-3 py-2 rounded-xl bg-amber-500 text-slate-950 text-sm font-bold">Lọc chuyến</button>
         </form>
       </div>
 
@@ -353,21 +379,21 @@ export default function TripsView({ vehicles = [], onAddTrip, onEditTrip, refres
                 <span className="font-extrabold text-slate-900 tabular-nums">{formatVND(t.revenue)}</span>
                 <PaymentStatusBadge status={t.payment_status} />
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                {t.status === 'pending' && (
+                  <button onClick={() => quickUpdate(t, { status: 'in_transit' })} className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 text-xs font-semibold">Chạy xe</button>
+                )}
+                {t.status === 'in_transit' && (
+                  <button onClick={() => quickUpdate(t, { status: 'completed' })} className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-semibold">Xong</button>
+                )}
                 {t.payment_status === 'unpaid' && t.status !== 'cancelled' && (
                   <button
                     onClick={() => quickUpdate(t, { payment_status: 'paid' })}
                     className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-semibold"
-                  >
-                    Đã thu
-                  </button>
+                  >Đã thu</button>
                 )}
-                <button
-                  onClick={() => onEditTrip(t)}
-                  className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold"
-                >
-                  Sửa
-                </button>
+                <button onClick={() => onEditTrip(t)} className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold">Sửa</button>
+                <button onClick={() => handleDelete(t)} className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 text-xs font-semibold">Xóa</button>
               </div>
             </div>
           </div>

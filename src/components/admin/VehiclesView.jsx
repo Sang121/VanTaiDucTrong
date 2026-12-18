@@ -1,7 +1,25 @@
 import { useState } from 'react';
-import { AlertTriangle, Edit3, Plus, ShieldCheck, Truck, Wrench, X } from 'lucide-react';
+import { AlertTriangle, Edit3, Plus, ShieldCheck, Trash2, Truck, Wrench, X } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { formatDateVN } from '../../lib/format.js';
+
+const VEHICLE_STATUS_META = {
+  active: { label: 'Đang hoạt động', className: 'bg-emerald-50 text-emerald-700' },
+  maintenance: { label: 'Đang bảo dưỡng', className: 'bg-amber-50 text-amber-700' },
+  inactive: { label: 'Ngừng khai thác', className: 'bg-slate-100 text-slate-600' },
+};
+
+const VEHICLE_STATUS_OPTIONS = [
+  { value: 'active', label: 'Đang hoạt động' },
+  { value: 'maintenance', label: 'Đang bảo dưỡng' },
+  { value: 'inactive', label: 'Ngừng khai thác' },
+];
+
+const VEHICLE_TYPE_OPTIONS = [
+  { value: 'truck', label: 'Xe tải' },
+  { value: 'van', label: 'Xe van' },
+  { value: 'other', label: 'Khác' },
+];
 
 export default function VehiclesView({ vehicles = [], alerts = [], onMutated }) {
   const [modalOpen, setModalOpen] = useState(false);
@@ -21,6 +39,8 @@ export default function VehiclesView({ vehicles = [], alerts = [], onMutated }) 
     notes: '',
   });
   const [error, setError] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [deletingId, setDeletingId] = useState(null);
 
   function openAdd() {
     setEditing(null);
@@ -62,6 +82,23 @@ export default function VehiclesView({ vehicles = [], alerts = [], onMutated }) 
     setModalOpen(true);
   }
 
+  async function handleDelete(v) {
+    const confirmed = window.confirm(
+      `Xóa hẳn xe ${v.plate_number}? Các chuyến và chi phí lịch sử vẫn được giữ lại nhưng sẽ không còn liên kết với xe này.`
+    );
+    if (!confirmed) return;
+    setDeleteError('');
+    setDeletingId(v.id);
+    try {
+      await api.deleteVehicle(v.id);
+      onMutated?.();
+    } catch (err) {
+      setDeleteError(err.message || 'Không xóa được xe.');
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
@@ -100,10 +137,13 @@ export default function VehiclesView({ vehicles = [], alerts = [], onMutated }) 
         </button>
       </div>
 
+      {deleteError && <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700" role="alert">{deleteError}</div>}
+
       {/* Vehicle cards */}
       <div className="grid md:grid-cols-2 gap-4">
         {vehicles.map((v) => {
           const vAlerts = alerts.filter((a) => a.vehicle_id === v.id);
+          const vehicleStatus = VEHICLE_STATUS_META[v.status] || VEHICLE_STATUS_META.inactive;
           const remainingKm = (v.next_maintenance_odo || 0) - (v.current_odo || 0);
           const progressPct =
             v.next_maintenance_odo > 0
@@ -135,10 +175,10 @@ export default function VehiclesView({ vehicles = [], alerts = [], onMutated }) 
                         className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
                           v.status === 'active'
                             ? 'bg-emerald-50 text-emerald-700'
-                            : 'bg-amber-50 text-amber-700'
+                            : vehicleStatus.className
                         }`}
                       >
-                        {v.status === 'active' ? 'Đang hoạt động' : 'Đang bảo dưỡng'}
+                        {vehicleStatus.label}
                       </span>
                     </div>
                     <div className="text-sm font-semibold text-slate-700">
@@ -146,13 +186,25 @@ export default function VehiclesView({ vehicles = [], alerts = [], onMutated }) 
                     </div>
                   </div>
                 </div>
-                <button
-                  onClick={() => openEdit(v)}
-                  className="p-2 rounded-lg hover:bg-slate-100 text-slate-600 cursor-pointer"
-                  title="Cập nhật thông số xe"
-                >
-                  <Edit3 className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => openEdit(v)}
+                    className="p-2 rounded-lg hover:bg-slate-100 text-slate-600 cursor-pointer"
+                    title="Cập nhật thông số xe"
+                    aria-label={`Sửa xe ${v.plate_number}`}
+                  >
+                    <Edit3 className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => handleDelete(v)}
+                    disabled={deletingId === v.id}
+                    className="p-2 rounded-lg hover:bg-rose-50 text-rose-600 cursor-pointer disabled:opacity-50"
+                    title="Xóa hẳn xe"
+                    aria-label={`Xóa xe ${v.plate_number}`}
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3 text-xs bg-slate-50 p-3 rounded-xl border border-slate-100">
@@ -280,6 +332,35 @@ export default function VehiclesView({ vehicles = [], alerts = [], onMutated }) 
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
                 />
               </div>
+              <div>
+                <label htmlFor="vehicle-type" className="block text-xs font-semibold mb-1">Phân loại xe</label>
+                <select
+                  id="vehicle-type"
+                  value={form.vehicle_type}
+                  onChange={(e) => setForm({ ...form, vehicle_type: e.target.value })}
+                  className="w-full min-h-10 px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+                >
+                  {VEHICLE_TYPE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="vehicle-status" className="block text-xs font-semibold mb-1">Trạng thái xe</label>
+                <select
+                  id="vehicle-status"
+                  value={form.status}
+                  onChange={(e) => setForm({ ...form, status: e.target.value })}
+                  className="w-full min-h-10 px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+                >
+                  {VEHICLE_STATUS_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Chỉ xe đang hoạt động được tính trong số lượng hiển thị trên trang khách hàng.
+                </p>
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold mb-1">Tài xế</label>
@@ -300,9 +381,10 @@ export default function VehiclesView({ vehicles = [], alerts = [], onMutated }) 
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold mb-1">ODO hiện tại (km)</label>
+                  <label className="block text-xs font-semibold mb-1">ODO hiện tại (km, không giảm)</label>
                   <input
                     type="number"
+                    min={editing?.current_odo ?? 0}
                     value={form.current_odo}
                     onChange={(e) => setForm({ ...form, current_odo: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
@@ -337,6 +419,18 @@ export default function VehiclesView({ vehicles = [], alerts = [], onMutated }) 
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
                   />
                 </div>
+              </div>
+              <div>
+                <label htmlFor="vehicle-notes" className="block text-xs font-semibold mb-1">Ghi chú nội bộ</label>
+                <textarea
+                  id="vehicle-notes"
+                  rows={3}
+                  maxLength={1000}
+                  value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  placeholder="Ghi chú riêng về tình trạng hoặc yêu cầu vận hành của xe..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                />
               </div>
               <div className="flex justify-end gap-2 pt-2">
                 <button

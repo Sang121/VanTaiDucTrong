@@ -39,9 +39,14 @@ test('booking requires valid contact and optional ISO trip date', () => {
   assert.ok(validateBooking({ ...baseBooking, customer_phone: 'not-a-phone' }).error);
 });
 
-test('vehicle validation rejects malformed plates and contact numbers', () => {
-  const valid = validateVehicle({ plate_number: '29E-54814', name: 'Xe 2 tấn', capacity_label: '2 tấn' });
+test('vehicle validation rejects malformed plates and contact numbers and accepts valid statuses', () => {
+  const vehicle = { plate_number: '29E-54814', name: 'Xe 2 tấn', capacity_label: '2 tấn' };
+  const valid = validateVehicle(vehicle);
   assert.equal(valid.error, undefined);
+  for (const status of ['active', 'maintenance', 'inactive']) {
+    assert.equal(validateVehicle({ ...vehicle, status }).values.status, status);
+  }
+  assert.ok(validateVehicle({ ...vehicle, status: 'unknown' }).error);
   assert.ok(validateVehicle({ plate_number: 'bad', name: 'Xe', capacity_label: '2 tấn' }).error);
   assert.ok(validateVehicle({ plate_number: '29E-54814', name: 'Xe', capacity_label: '2 tấn', driver_phone: '12' }).error);
 });

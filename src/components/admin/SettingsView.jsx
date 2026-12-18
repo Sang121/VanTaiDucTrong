@@ -23,13 +23,24 @@ export default function SettingsView({ onSaved }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
   useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoadFailed(false);
+    setError('');
     api.getCompanySettings()
-      .then((data) => setForm({ ...EMPTY, ...(data.settings || {}) }))
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
-  }, []);
+      .then((data) => { if (active) setForm({ ...EMPTY, ...(data.settings || {}) }); })
+      .catch((err) => {
+        if (!active) return;
+        setLoadFailed(true);
+        setError(err.message || 'Không tải được cài đặt doanh nghiệp.');
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [loadAttempt]);
 
   function update(key, value) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -66,7 +77,16 @@ export default function SettingsView({ onSaved }) {
         </p>
       </div>
 
-      {error && <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700" role="alert">{error}</div>}
+      {error && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 flex flex-wrap items-center justify-between gap-2" role="alert">
+          <span>{error}</span>
+          {loadFailed && (
+            <button type="button" onClick={() => setLoadAttempt((attempt) => attempt + 1)} className="rounded-lg border border-rose-300 px-3 py-2 font-semibold">
+              Tải lại cài đặt
+            </button>
+          )}
+        </div>
+      )}
       {saved && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4" /> Đã lưu. Trang khách hàng sẽ hiển thị thông tin mới khi tải lại.
@@ -74,6 +94,7 @@ export default function SettingsView({ onSaved }) {
       )}
 
       <form onSubmit={submit} className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-7 space-y-6">
+        <fieldset disabled={loadFailed} className="contents">
         <section className="space-y-4">
           <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
             <Building2 className="w-4 h-4 text-amber-600" /> Thông tin hiển thị
@@ -139,13 +160,14 @@ export default function SettingsView({ onSaved }) {
           </div>
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || loadFailed}
             className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-60 px-5 py-2.5 text-base font-bold text-slate-950"
           >
             {saving ? <LoaderCircle className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
             {saving ? 'Đang lưu…' : 'Lưu thông tin'}
           </button>
         </div>
+        </fieldset>
       </form>
 
       <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 text-xs text-blue-900 flex gap-2">

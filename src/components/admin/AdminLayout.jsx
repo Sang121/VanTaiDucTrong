@@ -86,6 +86,7 @@ export default function AdminLayout({ user, onLogout, onViewPublic }) {
     collectedRevenue: 0,
     unpaidRevenue: 0,
     totalExpense: 0,
+    unallocatedExpense: 0,
     netProfit: 0,
     completedTrips: 0,
     inTransitTrips: 0,
@@ -300,14 +301,14 @@ export default function AdminLayout({ user, onLogout, onViewPublic }) {
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
                 <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 space-y-1.5">
                   <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-                    <span>Tổng doanh thu</span>
+                    <span>Doanh thu chuyến hoàn thành</span>
                     <Wallet className="w-4 h-4 text-emerald-600" />
                   </div>
                   <div className="text-xl sm:text-2xl font-extrabold text-emerald-700 tabular-nums">
                     {formatVND(kpis.totalRevenue)}
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    Đã thu: {formatVND(kpis.collectedRevenue)} • Nợ:{' '}
+                    Chỉ tính chuyến hoàn thành • Đã thu: {formatVND(kpis.collectedRevenue)} • Nợ:{' '}
                     <span className="text-rose-600 font-semibold">{formatVND(kpis.unpaidRevenue)}</span>
                   </div>
                 </div>
@@ -321,7 +322,7 @@ export default function AdminLayout({ user, onLogout, onViewPublic }) {
                     {formatVND(kpis.totalExpense)}
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    Xăng dầu, bảo dưỡng, BOT, lương...
+                    Chi phí chung chưa phân bổ: {formatVND(kpis.unallocatedExpense)}
                   </div>
                 </div>
 
